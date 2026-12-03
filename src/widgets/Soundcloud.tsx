@@ -16,6 +16,10 @@ type Props = {
 
 const SOUNDCLOUD_DOMAIN = 'soundcloud.com';
 
+/** Heights (px) of the player's own top loading bar and bottom privacy strip */
+const SC_TOP_BAR = 3;
+const SC_BOTTOM_STRIP = 16;
+
 const FALLBACK_LINK =
   'https://soundcloud.com/carl-cox/sets/permission-to-smoke';
 
@@ -86,17 +90,37 @@ export const SoundCloud = (props: Props & TileLanguageProps) => {
     ? constructSrc(props.embedSrc, autoPlay, theme)
     : `https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/playlists/soundcloud%253Aplaylists%253A2052945276&color=%23ff5500&auto_play=false`;
 
+  // SoundCloud's player draws a 3px orange loading bar on top (it stays at
+  // 100% after load) and a 16px light-grey "Privacy policy" strip at the
+  // bottom. Make the iframe taller and shift it up so both fall outside the
+  // tile, which clips them away.
   return (
-    <IFrame
-      style={{ clipPath: 'inset(0 round var(--tile-radius))', border: 0 }}
-      src={src}
-      width="100%"
-      height="100%"
-      frameBorder={0}
-      allow="autoplay"
-      loading="lazy"
-      title={tileWords(props.language).embeddedContent}
-    />
+    <div
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        overflow: 'hidden',
+        clipPath: 'inset(0 round var(--tile-radius))'
+      }}
+    >
+      <IFrame
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: -SC_TOP_BAR,
+          width: '100%',
+          height: `calc(100% + ${SC_TOP_BAR + SC_BOTTOM_STRIP}px)`,
+          border: 0,
+          display: 'block'
+        }}
+        src={src}
+        frameBorder={0}
+        allow="autoplay"
+        loading="lazy"
+        title={tileWords(props.language).embeddedContent}
+      />
+    </div>
   );
 };
 
