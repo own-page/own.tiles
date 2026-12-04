@@ -1,4 +1,12 @@
-import { memo } from 'react';
+'use client';
+
+import {
+  type CSSProperties,
+  memo,
+  useEffect,
+  useRef,
+  useState
+} from 'react';
 import { type RawTileInfo, type TileLanguageProps } from 'types';
 import { tileWords } from 'utils/words';
 import IFrame from 'utils/IFrame';
@@ -19,6 +27,39 @@ const SOUNDCLOUD_DOMAIN = 'soundcloud.com';
 /** Heights (px) of the player's own top loading bar and bottom privacy strip */
 const SC_TOP_BAR = 3;
 const SC_BOTTOM_STRIP = 16;
+
+/*
+ * The visual player for a profile or playlist keeps its artwork at a fixed
+ * 169px (ending 170px down the iframe) until the iframe is about 265px tall,
+ * then adds a track list below. Tiles between those sizes would show an empty
+ * light gap (or a sliver of the list) under the artwork. For those tiles we
+ * render the player at the nearest clean size and scale it to fit:
+ * - artwork only: 167px visible (iframe 186px)
+ * - artwork + full track list: 246px visible (iframe 265px)
+ */
+const ARTWORK_ONLY_HEIGHT = 167;
+const WITH_LIST_HEIGHT = 246;
+const SCALE_SPLIT = Math.sqrt(ARTWORK_ONLY_HEIGHT * WITH_LIST_HEIGHT);
+
+/** Visual player showing several sounds (profile, playlist), not one track */
+const isMultiSoundVisual = (src: string) => {
+  try {
+    const url = new URL(src);
+    if (url.searchParams.get('visual') !== 'true') return false;
+    return !/\/tracks\//.test(url.searchParams.get('url') || '');
+  } catch (_error) {
+    return false;
+  }
+};
+
+/** Player height (before scaling) and scale for a tile of the given height */
+const fitPlayer = (tileHeight: number) => {
+  if (tileHeight <= ARTWORK_ONLY_HEIGHT || tileHeight >= WITH_LIST_HEIGHT)
+    return null;
+  const base =
+    tileHeight <= SCALE_SPLIT ? ARTWORK_ONLY_HEIGHT : WITH_LIST_HEIGHT;
+  return { base, scale: tileHeight / base };
+};
 
 const FALLBACK_LINK =
   'https://soundcloud.com/carl-cox/sets/permission-to-smoke';
@@ -90,12 +131,56 @@ export const SoundCloud = (props: Props & TileLanguageProps) => {
     ? constructSrc(props.embedSrc, autoPlay, theme)
     : `https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/playlists/soundcloud%253Aplaylists%253A2052945276&color=%23ff5500&auto_play=false`;
 
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null);
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setBox((prev) =>
+        prev && prev.w === width && prev.h === height
+          ? prev
+          : { w: width, h: height }
+      );
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const fit =
+    box && box.w > 0 && isMultiSoundVisual(src) ? fitPlayer(box.h) : null;
+
   // SoundCloud's player draws a 3px orange loading bar on top (it stays at
   // 100% after load) and a 16px light-grey "Privacy policy" strip at the
   // bottom. Make the iframe taller and shift it up so both fall outside the
   // tile, which clips them away.
+  const frameStyle: CSSProperties = fit
+    ? {
+        position: 'absolute',
+        left: 0,
+        top: 0,
+        width: box!.w / fit.scale,
+        height: fit.base + SC_TOP_BAR + SC_BOTTOM_STRIP,
+        transformOrigin: '0 0',
+        transform: `translateY(${-SC_TOP_BAR * fit.scale}px) scale(${fit.scale})`,
+        border: 0,
+        display: 'block'
+      }
+    : {
+        position: 'absolute',
+        left: 0,
+        top: -SC_TOP_BAR,
+        width: '100%',
+        height: `calc(100% + ${SC_TOP_BAR + SC_BOTTOM_STRIP}px)`,
+        border: 0,
+        display: 'block'
+      };
+
   return (
     <div
+      ref={boxRef}
       style={{
         position: 'relative',
         width: '100%',
@@ -105,15 +190,7 @@ export const SoundCloud = (props: Props & TileLanguageProps) => {
       }}
     >
       <IFrame
-        style={{
-          position: 'absolute',
-          left: 0,
-          top: -SC_TOP_BAR,
-          width: '100%',
-          height: `calc(100% + ${SC_TOP_BAR + SC_BOTTOM_STRIP}px)`,
-          border: 0,
-          display: 'block'
-        }}
+        style={frameStyle}
         src={src}
         frameBorder={0}
         allow="autoplay"
